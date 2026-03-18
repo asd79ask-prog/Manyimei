@@ -1,0 +1,612 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Case Workflow الحقيقي - الأصل ثم البدائل ثم المقارنة</title>
+<script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+<style>
+body{font-family:Tahoma,Arial,sans-serif;background:#f3f4f6;margin:0;padding:16px;color:#111827}
+h1,h2,h3{margin:0 0 10px}
+.card{background:#fff;border-radius:14px;padding:16px;margin:12px 0;box-shadow:0 2px 10px rgba(0,0,0,.06)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+input,select,button,textarea{font:inherit;padding:10px;border:1px solid #d1d5db;border-radius:10px}
+button{background:#2563eb;color:#fff;border:none;cursor:pointer}
+button.secondary{background:#475569}
+button:disabled{opacity:.5;cursor:not-allowed}
+.small{font-size:12px;color:#64748b}
+.error,.success{display:none;padding:10px;border-radius:10px;margin:10px 0}
+.error{background:#fee2e2;color:#991b1b}
+.success{background:#dcfce7;color:#166534}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}
+.stat{background:#f8fafc;border:1px solid #e5e7eb;border-radius:12px;padding:12px}
+.label{color:#64748b;font-size:12px;margin-bottom:6px}
+.value{font-size:18px;font-weight:700;word-break:break-word}
+table{width:100%;border-collapse:collapse}
+th,td{border:1px solid #e5e7eb;padding:8px;text-align:center;font-size:14px}
+th{background:#f8fafc}
+.selected-row{background:#dbeafe!important}
+.kpi{display:inline-block;background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;border-radius:999px;padding:4px 10px;margin:2px;font-size:12px}
+.tree{overflow:auto;border:1px solid #e5e7eb;border-radius:14px;padding:18px;background:#fff}
+.node{display:inline-block;min-width:170px;padding:10px 12px;border:2px solid #111827;border-radius:12px;background:#fff;font-weight:700;text-align:center}
+.node.main{background:#fee2e2;border-color:#991b1b}
+.node.imei{background:#fef3c7;border-color:#b45309}
+.node.alt{background:#dcfce7;border-color:#047857}
+.line-v{width:3px;height:26px;background:#111827;margin:0 auto}
+.line-h{height:3px;background:#111827;margin:0 auto 16px}
+.tree-row{display:flex;gap:20px;justify-content:center;align-items:flex-start;flex-wrap:wrap}
+.tree-col{text-align:center}
+.hidden{display:none}
+.conclusion{background:#fffbeb;border:1px solid #fde68a;border-radius:12px;padding:14px;line-height:1.9}
+.file-hint{background:#eef6ff;border:1px solid #bfdbfe;color:#1d4ed8;padding:10px;border-radius:10px}
+</style>
+</head>
+<body>
+<h1>سير العمل الحقيقي للقضية</h1>
+<div class="small">1) ترفع الملف الأصلي للقضية. 2) ترفع كل قوائم الشرائح العاملة على IMEI (حتى 10 أو أكثر). 3) تستخرج البدائل. 4) تختار بديلًا وترفع ملفاته. 5) تتم المقارنة مع الأصل داخل نفس الصفحة.</div>
+
+<div id="error" class="error"></div>
+<div id="success" class="success"></div>
+
+<div class="card">
+  <h2>1) بيانات القضية الأصلية</h2>
+  <div class="row">
+    <label>نوع الأصل:
+      <select id="originalCompany">
+        <option value="zain">زين</option>
+        <option value="asiacell">آسيا سيل</option>
+      </select>
+    </label>
+    <input id="rootImeiInput" placeholder="IMEI أساسية محددة - اختياري. يمكن كتابة أكثر من IMEI مفصولة بفاصلة">
+  </div>
+  <div id="zainOriginalInputs" class="row" style="margin-top:10px">
+    <label>CDR زين الأصلي <input type="file" id="originalZainCdrFile" accept=".xlsx,.xls"></label>
+    <label>IMEI زين الأصلي <input type="file" id="originalZainImeiFile" accept=".xlsx,.xls"></label>
+  </div>
+  <div id="asiaOriginalInputs" class="row hidden" style="margin-top:10px">
+    <label>CDR آسيا سيل الأصلي <input type="file" id="originalAsiaCdrFile" accept=".xlsx,.xls"></label>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <button id="analyzeOriginalBtn">تحليل الأصل</button>
+  </div>
+  <div id="originalStats" class="stats" style="margin-top:12px"></div>
+</div>
+
+<div class="card">
+  <h2>2) قوائم الشرائح العاملة على IMEI</h2>
+  <div class="file-hint small">يمكنك اختيار ملف واحد أو عدة ملفات من كل شركة. إذا كانت القضية تحتوي على 10 قوائم IMEI أو أكثر، اخترها دفعة واحدة من نفس الحقل.</div>
+  <div class="row" style="margin-top:10px">
+    <label>قوائم زين (متعدد) <input type="file" id="altListZainFiles" accept=".xlsx,.xls" multiple></label>
+    <label>قوائم آسيا سيل (متعدد) <input type="file" id="altListAsiaFiles" accept=".xlsx,.xls" multiple></label>
+    <button id="extractAlternativesBtn">استخراج البدائل</button>
+  </div>
+  <div id="altKpis" style="margin-top:10px"></div>
+</div>
+
+<div class="card">
+  <h2>3) البدائل المستخرجة</h2>
+  <div class="small">يتم دمج كل القوائم تلقائيًا، مع إزالة التكرار، وربط كل بديل بالـ IMEI الأب الذي ظهر عليه.</div>
+  <table>
+    <thead>
+      <tr>
+        <th>الرقم البديل</th>
+        <th>الشركة</th>
+        <th>IMEI الأب</th>
+        <th>أول ظهور</th>
+        <th>آخر ظهور</th>
+        <th>عدد السجلات</th>
+        <th>تحليل</th>
+      </tr>
+    </thead>
+    <tbody id="alternativesTbody"></tbody>
+  </table>
+</div>
+
+<div class="card">
+  <h2>4) المخطط الهرمي</h2>
+  <div id="workflowTree" class="tree"></div>
+</div>
+
+<div class="card hidden" id="selectedAlternativeCard">
+  <h2>5) تحليل البديل المختار</h2>
+  <div id="selectedAltSummary" class="small"></div>
+  <div class="row" style="margin-top:10px">
+    <label>نوع البديل:
+      <select id="altCompany">
+        <option value="zain">زين</option>
+        <option value="asiacell">آسيا سيل</option>
+      </select>
+    </label>
+  </div>
+  <div id="zainAltInputs" class="row" style="margin-top:10px">
+    <label>CDR البديل - زين <input type="file" id="altZainCdrFile" accept=".xlsx,.xls"></label>
+    <label>IMEI البديل - زين <input type="file" id="altZainImeiFile" accept=".xlsx,.xls"></label>
+  </div>
+  <div id="asiaAltInputs" class="row hidden" style="margin-top:10px">
+    <label>CDR البديل - آسيا سيل <input type="file" id="altAsiaCdrFile" accept=".xlsx,.xls"></label>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <button id="compareBtn">إجراء المقارنة مع الأصل</button>
+  </div>
+</div>
+
+<div class="card">
+  <h2>6) نتيجة المقارنة</h2>
+  <div id="compareStats" class="stats"></div>
+  <div id="compareDetails" class="conclusion" style="margin-top:12px">لا توجد مقارنة بعد.</div>
+</div>
+
+<div class="card">
+  <h2>7) جدول المقارنات الجماعي</h2>
+  <div class="small">تُحفظ نتائج كل بديل يتم تحليله هنا حتى لو كان عدد البدائل كبيرًا.</div>
+  <table>
+    <thead>
+      <tr>
+        <th>البديل</th>
+        <th>الشركة</th>
+        <th>IMEI الأب</th>
+        <th>درجة الارتباط</th>
+        <th>IMEI مشتركة</th>
+        <th>مواقع مشتركة</th>
+        <th>جهات اتصال مشتركة</th>
+        <th>الفاصل الزمني</th>
+        <th>النتيجة</th>
+      </tr>
+    </thead>
+    <tbody id="compareSummaryTbody"></tbody>
+  </table>
+</div>
+
+<script>
+let rootCase = {company:'zain', number:'', cdr:[], imeiEvents:[], contacts:new Set(), locations:new Set(), imeis:new Set(), stats:null};
+let alternatives = [];
+let selectedAlternative = null;
+let comparisonResults = [];
+
+function showError(msg){ const el=document.getElementById('error'); el.style.display='block'; el.textContent=msg; document.getElementById('success').style.display='none'; }
+function showSuccess(msg){ const el=document.getElementById('success'); el.style.display='block'; el.textContent=msg; document.getElementById('error').style.display='none'; }
+function clearMessages(){ document.getElementById('error').style.display='none'; document.getElementById('success').style.display='none'; }
+function onlyDigits(v){ return String(v??'').replace(/\D/g,''); }
+function displayPhone(v){ let s=onlyDigits(v); if(s.startsWith('964') && s.length>10) s=s.slice(3); return s; }
+function isRealPhone(v){ return /^7\d{9}$/.test(displayPhone(v)); }
+function fmt(dt){ if(!dt) return '-'; const d=new Date(dt); if(isNaN(d)) return '-'; const p=n=>String(n).padStart(2,'0'); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; }
+function normalizeHeader(v){ return String(v??'').trim().replace(/\s+/g,'_').toUpperCase(); }
+function parseMaybeDate(v){
+  if(v instanceof Date) return v;
+  if(typeof v==='number'){ const d = XLSX.SSF.parse_date_code(v); if(d) return new Date(d.y,d.m-1,d.d,d.H,d.M,d.S); }
+  const s=String(v??'').trim(); if(!s) return null;
+  const d=new Date(s); if(!isNaN(d)) return d;
+  const m=s.match(/(\d{2})\/(\d{2})\/(\d{4})\s+(\d{2}):(\d{2}):(\d{2})/);
+  if(m) return new Date(+m[3], +m[2]-1, +m[1], +m[4], +m[5], +m[6]);
+  return null;
+}
+function findHeaderRow(rows, expected){
+  const normExpected = expected.map(normalizeHeader);
+  for(let i=0;i<Math.min(rows.length,40);i++){
+    const row = rows[i].map(normalizeHeader);
+    const hits = normExpected.filter(h=>row.includes(h)).length;
+    if(hits >= Math.max(2, Math.ceil(normExpected.length*0.5))) return i;
+  }
+  return -1;
+}
+async function parseSheetWithHeaders(file, expected){
+  const buf = await file.arrayBuffer();
+  const wb=XLSX.read(buf,{type:'array',cellDates:true});
+  const sheet=wb.Sheets[wb.SheetNames[0]];
+  const rows=XLSX.utils.sheet_to_json(sheet,{header:1,defval:''});
+  const idx=findHeaderRow(rows, expected);
+  if(idx===-1) throw new Error(`تعذر العثور على صف العناوين في الملف: ${file.name}`);
+  const headers=rows[idx].map(normalizeHeader);
+  const metaRows=rows.slice(0,idx);
+  const data=rows.slice(idx+1).filter(r=>r.some(v=>String(v??'').trim()!=='')).map(r=>{
+    const o={}; headers.forEach((h,i)=>o[h]=r[i]??''); return o;
+  });
+  return {metaRows, data};
+}
+function detectOriginalNumberFromZain(metaRows, cdrRows){
+  for(const row of metaRows){
+    for(const cell of row){
+      const txt = String(cell??'');
+      const m = txt.match(/(?:Subscriber\s*No|Subno)\s*:?\s*(\d{10,15})/i);
+      if(m) return displayPhone(m[1]);
+    }
+  }
+  const counter=new Map();
+  for(const r of cdrRows){
+    const split=String(r.SPLIT??'').trim();
+    const callN=displayPhone(r.CALLING_NUMBER), cald=displayPhone(r.CALLED_NUMBER);
+    if((split==='1'||split==='4') && isRealPhone(callN)) counter.set(callN,(counter.get(callN)||0)+1);
+    if((split==='2'||split==='3') && isRealPhone(cald)) counter.set(cald,(counter.get(cald)||0)+1);
+  }
+  let best='',max=0; for(const [n,c] of counter){ if(c>max){best=n; max=c;} } return best;
+}
+function detectOriginalNumberFromAsia(rows){
+  const counter=new Map();
+  rows.forEach(r=>{
+    const a=displayPhone(r.CALLER_NUMBER), b=displayPhone(r.CALLED_NUMBER);
+    if(isRealPhone(a)) counter.set(a,(counter.get(a)||0)+1);
+    if(isRealPhone(b)) counter.set(b,(counter.get(b)||0)+1);
+  });
+  let best='',max=0; for(const [n,c] of counter){ if(c>max){best=n; max=c;} } return best;
+}
+function getTop(arr){ const m=new Map(); arr.forEach(v=>m.set(v,(m.get(v)||0)+1)); let best='',max=0; for(const [k,c] of m){ if(c>max){best=k;max=c;} } return best?{value:best,count:max}:null; }
+
+async function analyzeOriginal(){
+  clearMessages();
+  try{
+    const company=document.getElementById('originalCompany').value;
+    rootCase = {company, number:'', cdr:[], imeiEvents:[], contacts:new Set(), locations:new Set(), imeis:new Set(), stats:null};
+    alternatives = [];
+    selectedAlternative = null;
+    comparisonResults = [];
+    document.getElementById('alternativesTbody').innerHTML = '';
+    document.getElementById('compareSummaryTbody').innerHTML = '';
+    if(company==='zain'){
+      const cdrFile=document.getElementById('originalZainCdrFile').files[0];
+      const imeiFile=document.getElementById('originalZainImeiFile').files[0];
+      if(!cdrFile || !imeiFile) throw new Error('اختر ملف سجل المكالمات وملف IMEI للأصل.');
+      const cdrParsed=await parseSheetWithHeaders(cdrFile,['DATE','CALL_TYPE','DURATION','CALLING_NUMBER','CALLED_NUMBER','CALL_LOCATION','SITE_ID','SPLIT']);
+      const imeiParsed=await parseSheetWithHeaders(imeiFile,['DATE','CALLING_NUMBER','CALLED_NUMBER','CALLING_IMEI','CALLED_IMEI']);
+      rootCase.number = detectOriginalNumberFromZain(cdrParsed.metaRows, cdrParsed.data);
+      if(!rootCase.number) throw new Error('تعذر تحديد الرقم الأصلي من ملف زين.');
+      rootCase.cdr = cdrParsed.data.map(r=>{
+        const dt=parseMaybeDate(r.DATE);
+        const calling=displayPhone(r.CALLING_NUMBER), called=displayPhone(r.CALLED_NUMBER);
+        const split=String(r.SPLIT??'').trim();
+        let other='';
+        if(calling===rootCase.number) other=displayPhone(r.CALLED_NUMBER);
+        else if(called===rootCase.number) other=displayPhone(r.CALLING_NUMBER);
+        else if(split==='1'||split==='4') other=displayPhone(r.CALLED_NUMBER);
+        else if(split==='2'||split==='3') other=displayPhone(r.CALLING_NUMBER);
+        return {dt, site:String(r.CALL_LOCATION||'').trim(), siteId:String(r.SITE_ID||'').trim(), other, type:String(r.CALL_TYPE||'').trim(), raw:r};
+      }).filter(x=>x.dt);
+      rootCase.imeiEvents = imeiParsed.data.map(r=>{
+        const dt=parseMaybeDate(r.DATE); if(!dt) return null;
+        const calling=displayPhone(r.CALLING_NUMBER), called=displayPhone(r.CALLED_NUMBER);
+        const cI=onlyDigits(r.CALLING_IMEI), dI=onlyDigits(r.CALLED_IMEI);
+        if(calling===rootCase.number && cI) return {dt, imei:cI};
+        if(called===rootCase.number && dI) return {dt, imei:dI};
+        return null;
+      }).filter(Boolean);
+    }else{
+      const cdrFile=document.getElementById('originalAsiaCdrFile').files[0];
+      if(!cdrFile) throw new Error('اختر ملف آسيا سيل الأصلي.');
+      const parsed=await parseSheetWithHeaders(cdrFile,['E_REPORT','CALLER_NUMBER','CALLED_NUMBER','CALL_INITIAL_TIME','CONVERSATION_DURATION','CITY','SITE_NAME','CHARGED_MOBILE_USER_IMEI','LON','LAT','SITE_ID','CGI']);
+      rootCase.number = detectOriginalNumberFromAsia(parsed.data);
+      if(!rootCase.number) throw new Error('تعذر تحديد الرقم الأصلي من ملف آسيا سيل.');
+      rootCase.cdr = parsed.data.map(r=>{
+        const dt=parseMaybeDate(r.CALL_INITIAL_TIME);
+        const calling=displayPhone(r.CALLER_NUMBER), called=displayPhone(r.CALLED_NUMBER);
+        let other=''; if(calling===rootCase.number) other=displayPhone(r.CALLED_NUMBER); else if(called===rootCase.number) other=displayPhone(r.CALLER_NUMBER);
+        return {dt, site:String(r.SITE_NAME||'').trim(), siteId:String(r.SITE_ID||'').trim(), other, type:String(r.E_REPORT||'').trim(), raw:r};
+      }).filter(x=>x.dt);
+      rootCase.imeiEvents = parsed.data.map(r=>{
+        const dt=parseMaybeDate(r.CALL_INITIAL_TIME); const imei=onlyDigits(r.CHARGED_MOBILE_USER_IMEI);
+        return dt && imei ? {dt, imei} : null;
+      }).filter(Boolean);
+    }
+
+    rootCase.cdr.forEach(r=>{ if(isRealPhone(r.other)) rootCase.contacts.add(r.other); if(r.site||r.siteId) rootCase.locations.add((r.site||'-')+'|'+(r.siteId||'-')); });
+    rootCase.imeiEvents.forEach(e=>rootCase.imeis.add(e.imei));
+    const first=rootCase.cdr.reduce((a,b)=>!a||b.dt<a.dt?b:a,null), last=rootCase.cdr.reduce((a,b)=>!a||b.dt>a.dt?b:a,null);
+    rootCase.stats = {first,last, records:rootCase.cdr.length, imeiCount:rootCase.imeis.size, topContact:getTop(rootCase.cdr.filter(r=>isRealPhone(r.other)).map(r=>r.other)), topLocation:getTop(rootCase.cdr.map(r=>(r.site||'-')+' | '+(r.siteId||'-')))};
+    renderOriginalStats();
+    renderWorkflowTree();
+    showSuccess('تم تحليل الأصل بنجاح.');
+  }catch(err){ showError(err.message||String(err)); }
+}
+function renderOriginalStats(){
+  const s=rootCase.stats||{}; const box=document.getElementById('originalStats');
+  box.innerHTML = [
+    ['الرقم الأصلي', rootCase.number||'-'],
+    ['الشركة', rootCase.company==='zain'?'زين':'آسيا سيل'],
+    ['عدد السجلات', s.records||0],
+    ['أول استخدام', s.first? fmt(s.first.dt)+'<br><span class="small">'+(s.first.site||'-')+' | '+(s.first.siteId||'-')+'</span>':'-'],
+    ['آخر استخدام', s.last? fmt(s.last.dt)+'<br><span class="small">'+(s.last.site||'-')+' | '+(s.last.siteId||'-')+'</span>':'-'],
+    ['عدد IMEI', s.imeiCount||0],
+    ['أكثر رقم تواصلًا', s.topContact? `${s.topContact.value} (${s.topContact.count})`:'-'],
+    ['أكثر موقع', s.topLocation? `${s.topLocation.value} (${s.topLocation.count})`:'-']
+  ].map(([a,b])=>`<div class="stat"><div class="label">${a}</div><div class="value">${b}</div></div>`).join('');
+}
+
+async function parseZainAltList(file){
+  const parsed=await parseSheetWithHeaders(file,['DATE','CALLING_NUMBER','CALLED_NUMBER','IMEI_NUMBER','IMEI_TYPE']);
+  const out=[];
+  for(const r of parsed.data){
+    const dt=parseMaybeDate(r.DATE);
+    const imei=onlyDigits(r.IMEI_NUMBER);
+    const type=String(r.IMEI_TYPE||'').trim();
+    const a=displayPhone(r.CALLING_NUMBER), b=displayPhone(r.CALLED_NUMBER);
+    const nums=[a,b].filter(isRealPhone);
+    for(const n of nums){ out.push({number:n, company:'زين', imei, dt, source:type||file.name}); }
+  }
+  return out;
+}
+async function parseAsiaAltList(file){
+  // دعم أكثر من شكل شائع
+  let parsed;
+  try{
+    parsed=await parseSheetWithHeaders(file,['CHARGED_MOBILE_USER_IMEI','MSISDN','CALL_INITIAL_TIME']);
+  }catch(_){
+    parsed=await parseSheetWithHeaders(file,['IMEI','MSISDN','DATE']);
+  }
+  const out=[];
+  for(const r of parsed.data){
+    const dt=parseMaybeDate(r.CALL_INITIAL_TIME || r.DATE);
+    const imei=onlyDigits(r.CHARGED_MOBILE_USER_IMEI || r.IMEI || r.IMEI_NUMBER);
+    const possible=[r.MSISDN, r.NUMBER, r.PHONE, r.CALLER_NUMBER, r.CALLED_NUMBER].map(displayPhone).filter(isRealPhone);
+    possible.forEach(n=>out.push({number:n, company:'آسيا سيل', imei, dt, source:file.name}));
+  }
+  return out;
+}
+async function extractAlternatives(){
+  clearMessages();
+  try{
+    if(!rootCase.number) throw new Error('حلل الأصل أولاً قبل استخراج البدائل.');
+
+    const zainFiles=[...document.getElementById('altListZainFiles').files];
+    const asiaFiles=[...document.getElementById('altListAsiaFiles').files];
+    if(!zainFiles.length && !asiaFiles.length) throw new Error('حمّل ملفًا واحدًا على الأقل من قوائم IMEI.');
+
+    let rows=[];
+    for(const f of zainFiles) rows = rows.concat(await parseZainAltList(f));
+    for(const f of asiaFiles) rows = rows.concat(await parseAsiaAltList(f));
+
+    let rootImeis = [];
+    const manualInput = document.getElementById('rootImeiInput').value.trim();
+    if(manualInput){
+      rootImeis = manualInput.split(/[\s,]+/).map(x=>x.replace(/\D/g,'')).filter(Boolean);
+    }else{
+      rootImeis = [...rootCase.imeis];
+    }
+    if(rootImeis.length===0) throw new Error('لا يوجد IMEI للأصل.');
+
+    const map = new Map();
+    rows.forEach(r=>{
+      if(r.number===rootCase.number) return;
+      if(rootImeis.length && r.imei && !rootImeis.includes(r.imei)) return;
+      const key = `${r.number}|${r.company}|${r.imei}`;
+      if(!map.has(key)){
+        map.set(key,{number:r.number, company:r.company, imei:r.imei, first:r.dt, last:r.dt, count:0});
+      }
+      const x=map.get(key);
+      x.count++;
+      if(r.dt && (!x.first || r.dt<x.first)) x.first=r.dt;
+      if(r.dt && (!x.last || r.dt>x.last)) x.last=r.dt;
+    });
+
+    alternatives = [...map.values()].sort((a,b)=>b.count-a.count);
+
+    renderAlternatives();
+    renderWorkflowTree();
+
+    document.getElementById('altKpis').innerHTML =
+      `<span class="kpi">عدد ملفات زين: ${zainFiles.length}</span>
+       <span class="kpi">عدد ملفات آسيا سيل: ${asiaFiles.length}</span>
+       <span class="kpi">عدد البدائل: ${alternatives.length}</span>
+       <span class="kpi">IMEI المستخدمة: ${rootImeis.join(' ، ')}</span>`;
+
+    showSuccess('تم استخراج البدائل بنجاح من جميع القوائم.');
+  }catch(err){ showError(err.message||String(err)); }
+}
+function renderAlternatives(){
+  const tb=document.getElementById('alternativesTbody');
+  tb.innerHTML='';
+  alternatives.forEach((a,idx)=>{
+    const tr=document.createElement('tr');
+    tr.innerHTML = `<td>${a.number}</td><td>${a.company}</td><td>${a.imei||'-'}</td><td>${fmt(a.first)}</td><td>${fmt(a.last)}</td><td>${a.count}</td><td><button class="secondary" data-idx="${idx}">تحليل هذا البديل</button></td>`;
+    tr.querySelector('button').addEventListener('click', ()=>selectAlternative(idx, tr));
+    tb.appendChild(tr);
+  });
+}
+function renderWorkflowTree(){
+  const box=document.getElementById('workflowTree');
+  let rootImeis = [...rootCase.imeis];
+  const manualInput=document.getElementById('rootImeiInput').value.trim();
+  if(manualInput){
+    rootImeis = manualInput.split(/[\s,]+/).map(x=>x.replace(/\D/g,'')).filter(Boolean);
+  }
+  if(rootImeis.length===0){
+    box.innerHTML = `<div class="small">لا يوجد IMEI بعد.</div>`;
+    return;
+  }
+
+  const grouped = {};
+  rootImeis.forEach(i=>grouped[i]=[]);
+  alternatives.forEach(a=>{
+    if(!grouped[a.imei]) grouped[a.imei]=[];
+    grouped[a.imei].push(a);
+  });
+
+  const imeiBlocks = rootImeis.map(imei=>{
+    const alts = grouped[imei] || [];
+    const altHtml = alts.map(a=>{
+      const found = comparisonResults.find(r=>r.number===a.number && r.imeiParent===a.imei);
+      const scoreLine = found ? `<div class="small">ارتباط: ${found.score}/100</div>` : `<div class="small">${a.company}<br>${a.count} سجل</div>`;
+      return `
+        <div class="tree-col">
+          <div class="node alt">
+            ${a.number}
+            ${scoreLine}
+          </div>
+        </div>`;
+    }).join('');
+    return `
+      <div class="tree-col">
+        <div class="node imei">${imei}<div class="small">IMEI</div></div>
+        <div class="line-v"></div>
+        <div class="tree-row">${altHtml || '<div class="small">لا يوجد بدائل</div>'}</div>
+      </div>`;
+  }).join('');
+
+  box.innerHTML = `
+    <div style="text-align:center"><div class="node main">${rootCase.number||'—'}<div class="small">الرقم الأصلي</div></div></div>
+    <div class="line-v"></div>
+    <div class="tree-row">${imeiBlocks}</div>`;
+}
+function selectAlternative(idx, tr){
+  document.querySelectorAll('#alternativesTbody tr').forEach(x=>x.classList.remove('selected-row'));
+  tr.classList.add('selected-row');
+  selectedAlternative = alternatives[idx];
+  document.getElementById('selectedAlternativeCard').classList.remove('hidden');
+  document.getElementById('selectedAltSummary').innerHTML = `البديل المختار: <b>${selectedAlternative.number}</b> — ${selectedAlternative.company} — IMEI الأب: <b>${selectedAlternative.imei||'-'}</b>`;
+  document.getElementById('altCompany').value = selectedAlternative.company==='زين' ? 'zain' : 'asiacell';
+  toggleAltInputs();
+  window.scrollTo({top:document.getElementById('selectedAlternativeCard').offsetTop-20, behavior:'smooth'});
+}
+function toggleCompanyInputs(){
+  const company=document.getElementById('originalCompany').value;
+  document.getElementById('zainOriginalInputs').classList.toggle('hidden', company!=='zain');
+  document.getElementById('asiaOriginalInputs').classList.toggle('hidden', company!=='asiacell');
+}
+function toggleAltInputs(){
+  const company=document.getElementById('altCompany').value;
+  document.getElementById('zainAltInputs').classList.toggle('hidden', company!=='zain');
+  document.getElementById('asiaAltInputs').classList.toggle('hidden', company!=='asiacell');
+}
+async function parseAltCase(company){
+  if(company==='zain'){
+    const cdrFile=document.getElementById('altZainCdrFile').files[0];
+    const imeiFile=document.getElementById('altZainImeiFile').files[0];
+    if(!cdrFile || !imeiFile) throw new Error('ارفع ملف CDR وملف IMEI للبديل زين.');
+    const cdrParsed=await parseSheetWithHeaders(cdrFile,['DATE','CALL_TYPE','DURATION','CALLING_NUMBER','CALLED_NUMBER','CALL_LOCATION','SITE_ID','SPLIT']);
+    const imeiParsed=await parseSheetWithHeaders(imeiFile,['DATE','CALLING_NUMBER','CALLED_NUMBER','CALLING_IMEI','CALLED_IMEI']);
+    const number = selectedAlternative.number;
+    const cdr = cdrParsed.data.map(r=>{
+      const dt=parseMaybeDate(r.DATE);
+      const calling=displayPhone(r.CALLING_NUMBER), called=displayPhone(r.CALLED_NUMBER);
+      const split=String(r.SPLIT??'').trim();
+      let other='';
+      if(calling===number) other=displayPhone(r.CALLED_NUMBER);
+      else if(called===number) other=displayPhone(r.CALLING_NUMBER);
+      else if(split==='1'||split==='4') other=displayPhone(r.CALLED_NUMBER);
+      else if(split==='2'||split==='3') other=displayPhone(r.CALLING_NUMBER);
+      return {dt, site:String(r.CALL_LOCATION||'').trim(), siteId:String(r.SITE_ID||'').trim(), other};
+    }).filter(x=>x.dt);
+    const imeiEvents = imeiParsed.data.map(r=>{
+      const dt=parseMaybeDate(r.DATE); if(!dt) return null;
+      const calling=displayPhone(r.CALLING_NUMBER), called=displayPhone(r.CALLED_NUMBER);
+      const cI=onlyDigits(r.CALLING_IMEI), dI=onlyDigits(r.CALLED_IMEI);
+      if(calling===number && cI) return {dt, imei:cI};
+      if(called===number && dI) return {dt, imei:dI};
+      return null;
+    }).filter(Boolean);
+    return {cdr, imeiEvents};
+  }else{
+    const cdrFile=document.getElementById('altAsiaCdrFile').files[0];
+    if(!cdrFile) throw new Error('ارفع ملف آسيا سيل للبديل.');
+    const parsed=await parseSheetWithHeaders(cdrFile,['E_REPORT','CALLER_NUMBER','CALLED_NUMBER','CALL_INITIAL_TIME','CHARGED_MOBILE_USER_IMEI','SITE_NAME','SITE_ID']);
+    const number=selectedAlternative.number;
+    const cdr=parsed.data.map(r=>{
+      const dt=parseMaybeDate(r.CALL_INITIAL_TIME);
+      const calling=displayPhone(r.CALLER_NUMBER), called=displayPhone(r.CALLED_NUMBER);
+      let other=''; if(calling===number) other=displayPhone(r.CALLED_NUMBER); else if(called===number) other=displayPhone(r.CALLER_NUMBER);
+      return {dt, site:String(r.SITE_NAME||'').trim(), siteId:String(r.SITE_ID||'').trim(), other};
+    }).filter(x=>x.dt);
+    const imeiEvents=parsed.data.map(r=>{
+      const dt=parseMaybeDate(r.CALL_INITIAL_TIME); const imei=onlyDigits(r.CHARGED_MOBILE_USER_IMEI);
+      return dt && imei ? {dt, imei} : null;
+    }).filter(Boolean);
+    return {cdr, imeiEvents};
+  }
+}
+function diffDaysText(a,b){
+  if(!a || !b) return '-';
+  const ms=Math.abs(new Date(a)-new Date(b));
+  const d=Math.floor(ms/86400000);
+  const h=Math.floor((ms%86400000)/3600000);
+  return `${d} يوم / ${h} ساعة`;
+}
+function renderCompareSummary(){
+  const tb=document.getElementById('compareSummaryTbody');
+  tb.innerHTML='';
+  comparisonResults.forEach(r=>{
+    const tr=document.createElement('tr');
+    tr.innerHTML = `<td>${r.number}</td><td>${r.company}</td><td>${r.imeiParent||'-'}</td><td>${r.score}/100</td><td>${r.sharedImeis}</td><td>${r.sharedLocations}</td><td>${r.sharedContacts}</td><td>${r.timeGap}</td><td>${r.judgement}</td>`;
+    tb.appendChild(tr);
+  });
+}
+async function compareSelected(){
+  clearMessages();
+  try{
+    if(!rootCase.number) throw new Error('حلل الأصل أولاً.');
+    if(!selectedAlternative) throw new Error('اختر بديلًا من الجدول.');
+    const altCase=await parseAltCase(document.getElementById('altCompany').value);
+
+    const origImeis = new Set([...rootCase.imeis]);
+    const altImeis = new Set(altCase.imeiEvents.map(x=>x.imei));
+    const imeiShared = [...origImeis].filter(x=>altImeis.has(x));
+
+    const origLoc = new Set([...rootCase.locations]);
+    const altLoc = new Set(altCase.cdr.map(r=>(r.site||'-')+'|'+(r.siteId||'-')));
+    const locShared = [...origLoc].filter(x=>altLoc.has(x));
+
+    const origContacts = new Set([...rootCase.contacts]);
+    const altContacts = new Set(altCase.cdr.map(r=>r.other).filter(isRealPhone));
+    const contactShared = [...origContacts].filter(x=>altContacts.has(x));
+
+    let score=0;
+    if(imeiShared.length) score += 40 + Math.min(30, (imeiShared.length-1)*10);
+    if(locShared.length) score += Math.min(30, locShared.length*5);
+    if(contactShared.length) score += Math.min(20, contactShared.length*2);
+    if(selectedAlternative.imei && rootCase.imeis.has(selectedAlternative.imei)) score += 10;
+    if(score>100) score=100;
+
+    const rootFirst=rootCase.stats?.first?.dt || null;
+    const altFirst=altCase.cdr.reduce((a,b)=>!a||b.dt<a.dt?b:a,null)?.dt || null;
+    const gapText = diffDaysText(rootFirst, altFirst);
+
+    const compareStats = document.getElementById('compareStats');
+    compareStats.innerHTML = [
+      ['الأصل', rootCase.number],
+      ['البديل', selectedAlternative.number],
+      ['درجة الارتباط', score+'/100'],
+      ['IMEI الأصل', [...origImeis].join('<br>') || '-'],
+      ['IMEI البديل', [...altImeis].join('<br>') || '-'],
+      ['IMEI المشتركة', imeiShared.join('<br>') || '-'],
+      ['المواقع المشتركة', locShared.length],
+      ['جهات الاتصال المشتركة', contactShared.length]
+    ].map(([a,b])=>`<div class="stat"><div class="label">${a}</div><div class="value">${b}</div></div>`).join('');
+
+    let judgement = score>=75 ? 'يرجح بقوة أنه نفس الشخص أو استمرار استخدام الجهاز مع نفس النمط.' :
+                    score>=45 ? 'توجد مؤشرات ارتباط متوسطة وتحتاج إلى قرائن إضافية قبل الجزم.' :
+                    'يرجح وجود اختلاف واضح، وقد يكون الهاتف انتقل إلى مستخدم آخر أو تغيّر النمط بشكل كبير.';
+    document.getElementById('compareDetails').innerHTML = `
+      <b>النتيجة التحليلية:</b> ${judgement}<br>
+      <b>تفاصيل:</b><br>
+      - IMEI المشتركة: ${imeiShared.length ? imeiShared.join(' ، ') : 'لا توجد'}<br>
+      - المواقع المشتركة: ${locShared.length ? locShared.slice(0,8).map(x=>x.replace('|',' | ')).join(' ، ') : 'لا توجد'}<br>
+      - جهات الاتصال المشتركة: ${contactShared.length ? contactShared.slice(0,12).join(' ، ') : 'لا توجد'}<br>
+      - الفاصل الزمني التقريبي بين بداية الأصل والبديل: ${gapText}<br>
+      <span class="small">ملاحظة: هذه نتيجة مساعدة مبنية على IMEI والمواقع وجهات الاتصال، وليست حكمًا قطعيًا وحدها.</span>
+    `;
+
+    const resultObj = {
+      number:selectedAlternative.number,
+      company:selectedAlternative.company,
+      imeiParent:selectedAlternative.imei || '-',
+      score,
+      sharedImeis: imeiShared.length,
+      sharedLocations: locShared.length,
+      sharedContacts: contactShared.length,
+      timeGap: gapText,
+      judgement: score>=75?'قوي جدًا':score>=45?'متوسط':'ضعيف'
+    };
+    const existingIndex = comparisonResults.findIndex(x=>x.number===resultObj.number && x.imeiParent===resultObj.imeiParent);
+    if(existingIndex>=0) comparisonResults[existingIndex]=resultObj; else comparisonResults.push(resultObj);
+    comparisonResults.sort((a,b)=>b.score-a.score);
+    renderCompareSummary();
+    renderWorkflowTree();
+    showSuccess('تمت المقارنة مع الأصل بنجاح.');
+  }catch(err){ showError(err.message||String(err)); }
+}
+
+document.getElementById('originalCompany').addEventListener('change', toggleCompanyInputs);
+document.getElementById('altCompany').addEventListener('change', toggleAltInputs);
+document.getElementById('analyzeOriginalBtn').addEventListener('click', analyzeOriginal);
+document.getElementById('extractAlternativesBtn').addEventListener('click', extractAlternatives);
+document.getElementById('compareBtn').addEventListener('click', compareSelected);
+toggleCompanyInputs(); toggleAltInputs(); renderWorkflowTree();
+</script>
+</body>
+</html>
